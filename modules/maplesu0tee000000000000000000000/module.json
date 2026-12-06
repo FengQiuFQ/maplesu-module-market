@@ -169,10 +169,66 @@
           }
         }
       }
+    },
+    {
+      "ver": "6.0.19-soterfix.1_MapleSU",
+      "update_date": "2026-12-06",
+      "chn_name": "TEESimulator-RS_MapleSU",
+      "author": "TEESimulator-RS / MapleSU",
+      "type": "MAPLESU",
+      "compatibility": {
+        "modes": [
+          "MapleSU_Ultra"
+        ],
+        "normal_supported": false,
+        "device_validation": "pending"
+      },
+      "package": {
+        "path": "packages/maplesu0tee000000000000000000000/6.0.19-soterfix.1_MapleSU/module.zip",
+        "sha256": "4f4d9d8a18a1acd68cb52fe7614bb6db62f39d16a7496042bfe4b26e15f92fb4",
+        "size": 2893352
+      },
+      "source_url": "sources/f7c4d3d4abb60e0c6025b9fd/index.json",
+      "source_index": {
+        "path": "sources/f7c4d3d4abb60e0c6025b9fd/index.json",
+        "sha256": "03f6d8e6519e2974eac82eb031aa9bf6854b212435f3806adeeb4db68d052bd4",
+        "size": 1198
+      },
+      "changelog_url": "changelogs/maplesu0tee000000000000000000000/6.0.19-soterfix.1_MapleSU.md",
+      "upstream": {
+        "chn_name": "TEESimulator-RS_MapleSU",
+        "eng_name": "TEESimulator-RS_MapleSU",
+        "ver": "6.0.19-soterfix.1_MapleSU",
+        "author": "TEESimulator-RS / MapleSU",
+        "desc": "MapleSU_Ultra module. Fix Soter socket routing of unrelated Android Binder lifecycle calls; preserve the native module entry and existing configuration. Original: TEESimulator-RS / MapleSU; core repair: HUOKA/TEESimulator-MapleSU.",
+        "id32": "maplesu0tee000000000000000000000",
+        "update_date": "2026-12-06",
+        "origin": {
+          "kind": "user-supplied-package",
+          "file_name": "TEESimulator-Ultra-6.0.19-soterfix.1_MapleSU.zip",
+          "sha256": "4f4d9d8a18a1acd68cb52fe7614bb6db62f39d16a7496042bfe4b26e15f92fb4",
+          "size": 2893352,
+          "payload_module_prop": {
+            "id": "tricky_store",
+            "name": "TEESimulator-RS_MapleSU",
+            "version": "6.0.19-soterfix.1_MapleSU",
+            "versionCode": "61901",
+            "author": "TEESimulator-RS / MapleSU",
+            "description": "MapleSU_Ultra module. Fix Soter socket routing of unrelated Android Binder lifecycle calls; preserve the native module entry and existing configuration. Original: TEESimulator-RS / MapleSU; core repair: HUOKA/TEESimulator-MapleSU."
+          },
+          "module_prop_path": "payload/module.prop",
+          "release_date_basis": "maintainer-supplied release date",
+          "native_identity": {
+            "id32": "maplesu0tee000000000000000000000",
+            "member": "libmodule_TEESimulatorRS.so",
+            "sha256": "523bae5c602f7db4decbe59e257d1839d671da390825a3f61257dc913e92db8f"
+          }
+        }
+      }
     }
   ],
   "name": "TEESimulator-RS_MapleSU",
-  "latest_version": "6.0.19_MapleSU",
+  "latest_version": "6.0.19-soterfix.1_MapleSU",
   "compatibility": {
     "modes": [
       "MapleSU_Ultra"
