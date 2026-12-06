@@ -1,0 +1,68 @@
+{
+  "version": "6.0.19-soterfix.1_MapleSU",
+  "original_sha256": "923afef899f79288cd38d9689fff745b7b8050d3d00ea2c1f92c96fe063c68c7",
+  "repair_zip_sha256": "449f97f8d54072a874fab41fd73314c312e02c9f782b467bc866ee976578b31e",
+  "package_sha256": "4f4d9d8a18a1acd68cb52fe7614bb6db62f39d16a7496042bfe4b26e15f92fb4",
+  "package_size": 2893352,
+  "changed_members": [
+    {
+      "path": "TEESimulatorRS_Core/classes.dex",
+      "before_sha256": "ddce6835d9950d55a639a80f695a40362fb06fb4531112ef62a031db8b0d63fb",
+      "after_sha256": "55f9550db3067b1e8bd026d5b8b27c1374e056cbe8ee617fb7cfef80c36d8a5d"
+    },
+    {
+      "path": "TEESimulatorRS_Core/libTEESimulator.so",
+      "before_sha256": "5bd635b9a93f150c20274e9e00c7a51d158cda775bed16e82bd7bd23ff8261ea",
+      "after_sha256": "ae32679590a631e632098b1b72e74d9b08eedebe75fb171f21b21bea5c97ee79"
+    },
+    {
+      "path": "payload/module.prop",
+      "before_sha256": "adecce5bad0871b2759b77c9b2b28e560a97bbd70a7a4446932e2a23235d2113",
+      "after_sha256": "2d9680bc0b2a28a9a554a27caed7dbc5cc94e2a0b77d6b966887b6af34e3f364"
+    }
+  ],
+  "native_entry_sha256": "523bae5c602f7db4decbe59e257d1839d671da390825a3f61257dc913e92db8f",
+  "core_source_commit": "162eb68308fa607db481337521c93e6266468340",
+  "native_entry_rebuilt": false,
+  "device_configuration_added": false,
+  "source_patch_sha256": "0dfb231501eb0d73659e8e4538c32de65a927da43db9c4622be7e070a29edb46",
+  "validation": {
+    "date": "2026-12-06",
+    "device_model": "Redmi K80 (zorn)",
+    "android_version": 16,
+    "rom": "OS3.0.309.0.WOKCNXM",
+    "kernel": "6.1.138-android14-11-g965475777129-mi",
+    "maplesu_manager_version": "5.2.1",
+    "maplesu_deployment_reference": "https://github.com/FengQiuFQ/MapleSU/pull/47",
+    "maple_version": "3.2.0 (82)",
+    "adoption_method": "atomic replacement of the two core files in the existing Ultra module, followed by reboot",
+    "loaded_core_hashes_match": true,
+    "soter_connection": "connected",
+    "soter_secure_key_preparation": "passed",
+    "soter_signing_session": "established",
+    "soter_finding_count": 0,
+    "maple_completion_dialog_passed": 359,
+    "maple_visible_list_items": 280,
+    "maple_visible_abnormal_count": 0,
+    "android_parcel_checks_passed": 138,
+    "android_parcel_checks_failed": 0,
+    "existing_configuration_hashes_unchanged": true,
+    "manager_zip_install_verified": false,
+    "other_devices_verified": false,
+    "payment_transactions_tested": false
+  },
+  "host_validation": {
+    "repository_unittests_passed": 36,
+    "repository_unittests_failed": 0,
+    "modules_verified": 44,
+    "sources_verified": 47,
+    "unsigned_pr_verification_passed": true,
+    "publish_tree_errors": 0,
+    "maintenance_registry_structure_passed": true,
+    "patched_source_files_match_repair_commit": 8,
+    "repeated_package_identical": true,
+    "mismatched_package_inputs_rejected": 2,
+    "other_catalog_entries_unchanged": 43,
+    "historical_releases_unchanged": true
+  }
+}

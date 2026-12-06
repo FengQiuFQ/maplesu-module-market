@@ -349,11 +349,13 @@
     },
     "maplesu0tee000000000000000000000": {
       "maintainers": [],
-      "origin": "",
-      "license": "",
-      "evidence": [],
+      "origin": "TEESimulator-RS / MapleSU; original Ultra 6.0.19 catalog package; Soter core repair from HUOKA/TEESimulator-MapleSU.",
+      "license": "Core repair follows TEESimulator-MapleSU GPLv3; original native wrapper and other bundled components retain their existing terms pending maintainer review.",
+      "evidence": [
+        "reviews/teesimulator-soterfix/6.0.19-soterfix.1_MapleSU.md"
+      ],
       "status": "pending",
-      "notes": "待原作者或维护者补齐对应版本来源、许可与维护登记。"
+      "notes": "Pending original maintainer review. HUOKA contributes the Soter repair without claiming an ownership transfer or complete native-wrapper source."
     }
   }
 }

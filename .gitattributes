@@ -2,3 +2,5 @@
 *.json -text
 *.sig -text
 *.zip -text
+# Unified patches are hash-bound artifacts; blank context lines contain a space.
+/reviews/teesimulator-soterfix/*.patch -text whitespace=-blank-at-eol

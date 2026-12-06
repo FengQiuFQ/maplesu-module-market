@@ -1,0 +1,357 @@
+diff --git a/dex/src/mpl/ProbeInterceptor.java b/dex/src/mpl/ProbeInterceptor.java
+index d66102b..3491865 100644
+--- a/dex/src/mpl/ProbeInterceptor.java
++++ b/dex/src/mpl/ProbeInterceptor.java
+@@ -59,6 +59,10 @@ public final class ProbeInterceptor extends v4.g {
+     @Override
+     public v4.f onPreTransact(long txId, IBinder target, int code, int flags, int callerUid,
+                               int callerPid, Parcel data) {
++        // MPL-SOTER-BOUNDARY: reject before probing, scope lookup or key operations.
++        if (!SoterRequest.valid(data, code, flags)) {
++            return super.onPreTransact(txId, target, code, flags, callerUid, callerPid, data);
++        }
+         if (code == PROBE_CODE && isProbe(data)) {
+             HITS.incrementAndGet();
+             Parcel reply = Parcel.obtain();
+diff --git a/dex/src/mpl/SoterPolicy.java b/dex/src/mpl/SoterPolicy.java
+index 5ed3cc0..604b461 100644
+--- a/dex/src/mpl/SoterPolicy.java
++++ b/dex/src/mpl/SoterPolicy.java
+@@ -138,6 +138,9 @@ public final class SoterPolicy {
+      * @param callingUid {@code Binder} caller uid ({@code p6}), the fallback
+      */
+     public static boolean allowFor(android.os.Parcel data, int code, int callingUid) {
++        // MPL-SOTER-BOUNDARY: configuration defaults never authorize foreign or
++        // malformed requests. This also protects callers that bypass the wrapper.
++        if (!SoterRequest.valid(data, code, 0)) return false;
+         int uid = callingUid;
+         String src = "caller";
+         int position = -1;
+@@ -154,9 +157,8 @@ public final class SoterPolicy {
+                 }
+             }
+         } catch (Throwable error) {
+-            // A malformed/foreign/truncated Parcel must never fail the transaction.
+-            uid = callingUid;
+-            src = "caller";
++            // MPL-SOTER-BOUNDARY: let the original service reject malformed data.
++            return false;
+         } finally {
+             if (position >= 0) {
+                 try {
+diff --git a/dex/src/mpl/SoterRequest.java b/dex/src/mpl/SoterRequest.java
+new file mode 100644
+index 0000000..204bf52
+--- /dev/null
++++ b/dex/src/mpl/SoterRequest.java
+@@ -0,0 +1,57 @@
++package mpl;
++
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.StrictMode;
++
++/** MPL-SOTER-BOUNDARY: validate the complete AIDL envelope before dispatch. */
++public final class SoterRequest {
++    private SoterRequest() {}
++
++    public static boolean valid(Parcel data, int code, int flags) {
++        if (data == null || code < 1 || code > 13 || (flags & IBinder.FLAG_ONEWAY) != 0) {
++            return false;
++        }
++        Parcel copy = Parcel.obtain();
++        StrictMode.ThreadPolicy policy = StrictMode.getThreadPolicy();
++        long workSource = Binder.clearCallingWorkSource();
++        try {
++            copy.appendFrom(data, 0, data.dataSize());
++            copy.setDataPosition(0);
++            copy.enforceInterface(ProbeInterceptor.DESCRIPTOR);
++            if (code <= 9) {
++                if (copy.dataAvail() < 4 || copy.readInt() < 0) return false;
++                if (code == 4 || code == 5 || code == 6 || code == 8 || code == 9) {
++                    if (!readString(copy)) return false;
++                }
++                if (code == 9 && !readString(copy)) return false;
++            } else if (code == 10) {
++                if (copy.dataAvail() < 8) return false;
++                copy.readLong();
++            } else if (code == 13 && !readString(copy)) {
++                return false;
++            }
++            return copy.dataAvail() == 0;
++        } catch (RuntimeException error) {
++            return false;
++        } finally {
++            copy.recycle();
++            StrictMode.setThreadPolicy(policy);
++            Binder.restoreCallingWorkSource(workSource);
++        }
++    }
++
++    // Parcel.readString may return null for truncated data as well as an encoded
++    // null. Check the length and remaining bytes before accepting either case.
++    private static boolean readString(Parcel data) {
++        if (data.dataAvail() < 4) return false;
++        int start = data.dataPosition();
++        int length = data.readInt();
++        if (length < -1) return false;
++        if (length >= 0 && ((long) length + 1) * 2 > data.dataAvail()) return false;
++        data.setDataPosition(start);
++        String value = data.readString();
++        return length == -1 ? value == null : value != null && value.length() == length;
++    }
++}
+diff --git a/native/binder_interceptor.cpp b/native/binder_interceptor.cpp
+index 00f177b..36ea371 100644
+--- a/native/binder_interceptor.cpp
++++ b/native/binder_interceptor.cpp
+@@ -399,7 +399,8 @@ void inspectAndRewriteTransaction(binder_transaction_data *txn_data) {
+             // registration exists. Only the Soter process ever gets here (the lane is
+             // bound to com.tencent.soter.soterserver and to codes 1..13), and only while
+             // a daemon session is up, which keeps keystore2 untouched.
+-            } else if (teesim::soter::shouldIntercept(txn_data->code)) {
++            } else if (teesim::soter::shouldIntercept(txn_data->code, txn_data->flags,
++                                                    target_binder_ptr)) {
+                 info.transaction_code = txn_data->code;
+                 info.target_binder = wp_target;
+                 hijack = true;
+@@ -608,7 +609,8 @@ bool BinderInterceptor::processInterceptedTransaction(uint64_t tx_id, sp<BBinder
+     // false when no daemon session is up, when the daemon is too slow, or when it
+     // decides to pass - and the caller then forwards to the real service.
+     if (callback == nullptr) {
+-        return teesim::soter::handleTransaction(tx_id, code, request, reply, flags, result);
++        return teesim::soter::handleTransaction(tx_id, code, request, reply, flags, result,
++                                               target.get());
+     }
+ 
+     // --- Phase 1: Pre-Transaction Callback ---
+diff --git a/native/soter_control.cpp b/native/soter_control.cpp
+index 59c39a0..f0248f2 100644
+--- a/native/soter_control.cpp
++++ b/native/soter_control.cpp
+@@ -1,6 +1,7 @@
+ #include "soter_control.hpp"
+ 
+ #include <binder/IPCThreadState.h>
++#include <binder/IBinder.h>
+ #include <binder/Parcel.h>
+ 
+ #include <fcntl.h>
+@@ -18,6 +19,7 @@
+ #include <memory>
+ #include <mutex>
+ #include <string>
++#include <string_view>
+ #include <thread>
+ #include <vector>
+ 
+@@ -577,18 +579,39 @@ static bool verboseLogging() {
+     return ::stat("/data/adb/tricky_store/debug-on", &info) == 0;
+ }
+ 
+-bool shouldIntercept(uint32_t code) {
++bool shouldIntercept(uint32_t code, uint32_t flags, const android::IBinder *target) {
+     if (!g_lane_enabled.load(std::memory_order_relaxed)) return false;
++    // MPL-SOTER-BOUNDARY: transaction numbers belong to an interface, not a process.
++    // IApplicationThread lifecycle calls collide with Soter codes in this same process.
++    if ((flags & android::IBinder::FLAG_ONEWAY) != 0 || target == nullptr) return false;
+     if (code < kMinCode || code > kMaxCode) return false;
+     if (!g_session_active.load(std::memory_order_acquire)) return false;
+     uint32_t mask = g_registered_mask.load(std::memory_order_acquire);
+-    return (mask & (1u << code)) != 0;
++    if ((mask & (1u << code)) == 0) return false;
++    return std::u16string_view(target->getInterfaceDescriptor().c_str()) ==
++            u"com.tencent.soter.soterserver.ISoterService";
+ }
+ 
+ bool handleTransaction(uint64_t tx_id, uint32_t code, const android::Parcel &request,
+-                       android::Parcel *reply, uint32_t flags, int32_t &result) {
+-    if (!shouldIntercept(code)) return false;
+-    if (reply == nullptr) return false;  // oneway: nothing to forge
++                       android::Parcel *reply, uint32_t flags, int32_t &result,
++                       const android::IBinder *target) {
++    if (!shouldIntercept(code, flags, target) || reply == nullptr) return false;
++    if (request.dataSize() > kMaxFrame) return false;
++
++    // MPL-SOTER-BOUNDARY: use libbinder's version-specific token parser on a copy.
++    // enforceInterface changes StrictMode/work-source state even when it rejects a
++    // token. Preserve that state and the original Parcel for transparent forwarding.
++    android::Parcel token;
++    if (token.appendFrom(&request, 0, request.dataSize()) != android::OK) return false;
++    token.setDataPosition(0);
++    auto *state = android::IPCThreadState::self();
++    const int32_t policy = state->getStrictModePolicy();
++    const int64_t work_source = state->clearCallingWorkSource();
++    const bool valid = token.enforceInterface(
++            android::String16("com.tencent.soter.soterserver.ISoterService"), state);
++    state->setStrictModePolicy(policy);
++    state->restoreCallingWorkSource(work_source);
++    if (!valid) return false;
+ 
+     int32_t caller_uid = 0;
+     int32_t caller_pid = 0;
+diff --git a/native/soter_control.hpp b/native/soter_control.hpp
+index 347e428..14b66ec 100644
+--- a/native/soter_control.hpp
++++ b/native/soter_control.hpp
+@@ -38,6 +38,7 @@
+ 
+ namespace android {
+ class Parcel;
++class IBinder;
+ }
+ 
+ namespace teesim::soter {
+@@ -77,13 +78,14 @@ inline constexpr char kOffMarker[] = "/data/adb/tricky_store/soter_socket_off";
+ void start();
+ 
+ /// True when `code` is registered by the daemon and a session is up.
+-bool shouldIntercept(uint32_t code);
++bool shouldIntercept(uint32_t code, uint32_t flags, const android::IBinder *target);
+ 
+ /// Try to answer `code` from the daemon. Returns true when the reply was written to
+ /// `reply` (and `result` holds the binder status); false means "forward to the real
+ /// service", which is also what happens when the daemon is gone or too slow.
+ bool handleTransaction(uint64_t tx_id, uint32_t code, const android::Parcel &request,
+-                       android::Parcel *reply, uint32_t flags, int32_t &result);
++                       android::Parcel *reply, uint32_t flags, int32_t &result,
++                       const android::IBinder *target);
+ 
+ bool laneEnabled();
+ bool sessionActive();
+diff --git a/native/stub/stub_binder.cpp b/native/stub/stub_binder.cpp
+index 48026c9..608f22c 100644
+--- a/native/stub/stub_binder.cpp
++++ b/native/stub/stub_binder.cpp
+@@ -91,6 +91,12 @@ const char *IPCThreadState::getCallingSid() const {
+ uid_t IPCThreadState::getCallingUid() const {
+     return 0;
+ }
++// MPL-SOTER-BOUNDARY: link-only stubs; the device's libbinder supplies these.
++int32_t IPCThreadState::getStrictModePolicy() const { return 0; }
++void IPCThreadState::setStrictModePolicy(int32_t) {}
++int64_t IPCThreadState::clearCallingWorkSource() { return 0; }
++void IPCThreadState::restoreCallingWorkSource(int64_t) {}
++bool Parcel::enforceInterface(const String16 &, IPCThreadState *) const { return false; }
+ 
+ #ifdef __LP64__
+ static_assert(sizeof(Parcel) == 120);
+diff --git a/tests/SoterBoundaryProbe.java b/tests/SoterBoundaryProbe.java
+new file mode 100644
+index 0000000..3ab33c1
+--- /dev/null
++++ b/tests/SoterBoundaryProbe.java
+@@ -0,0 +1,112 @@
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.StrictMode;
++import java.lang.reflect.Method;
++import java.util.Arrays;
++
++/** Regression for foreign lifecycle transactions and malformed Soter envelopes. */
++public final class SoterBoundaryProbe {
++    static final String SOTER = "com.tencent.soter.soterserver.ISoterService";
++    static final String FOREIGN = "android.app.IApplicationThread";
++    static Method valid, allow, dispatch;
++    static Object interceptor;
++    static int checks;
++
++    static void check(boolean result, String name) {
++        if (!result) throw new AssertionError(name);
++        checks++;
++        System.out.println("PASS " + name);
++    }
++
++    static Parcel request(String token, int code, boolean args) {
++        Parcel p = Parcel.obtain();
++        p.writeInterfaceToken(token);
++        if (args) {
++            if (code <= 9) p.writeInt(0x7fff0000);
++            if (code == 4 || code == 5 || code == 6 || code == 8 || code == 9 || code == 13) p.writeString("probe");
++            if (code == 9) p.writeString("challenge");
++            if (code == 10) p.writeLong(42);
++        }
++        p.setDataPosition(0);
++        return p;
++    }
++
++    static boolean isValid(Parcel p, int code, int flags) throws Exception {
++        return (Boolean) valid.invoke(null, p, code, flags);
++    }
++
++    static String action(Parcel p, int code, int flags) throws Exception {
++        Object out = dispatch.invoke(interceptor, 1L, new Binder(), code, flags, 1000, 1, p);
++        String type = out.getClass().getName();
++        if (type.equals("v4.d")) ((Parcel) out.getClass().getField("a").get(out)).recycle();
++        return type;
++    }
++
++    public static void main(String[] args) throws Exception {
++        valid = Class.forName("mpl.SoterRequest").getMethod("valid", Parcel.class, int.class, int.class);
++        allow = Class.forName("mpl.SoterPolicy").getMethod("allowFor", Parcel.class, int.class, int.class);
++        Class<?> type = Class.forName("mpl.ProbeInterceptor");
++        interceptor = type.getField("INSTANCE").get(null);
++        dispatch = type.getMethod("onPreTransact", long.class, IBinder.class, int.class, int.class, int.class, int.class, Parcel.class);
++        StrictMode.ThreadPolicy policy = new StrictMode.ThreadPolicy.Builder().detectDiskReads().penaltyLog().build();
++        StrictMode.setThreadPolicy(policy);
++        long previousWorkSource = Binder.setCallingWorkSourceUid(12345);
++        try {
++            for (int code = 1; code <= 13; code++) {
++                Parcel p = request(SOTER, code, true);
++                byte[] before = p.marshall();
++                check(isValid(p, code, 0), "valid-code-" + code);
++                check(!isValid(p, code, 1), "oneway-code-" + code);
++                check(action(p, code, 1).equals("v4.c"), "oneway-pass-" + code);
++                check(p.dataPosition() == 0 && Arrays.equals(before, p.marshall()), "parcel-preserved-" + code);
++                check(Binder.getCallingWorkSourceUid() == 12345, "worksource-preserved-" + code);
++                check(StrictMode.getThreadPolicy().toString().equals(policy.toString()), "strictmode-preserved-" + code);
++                if (code != 11 && code != 12) {
++                    Parcel truncated = request(SOTER, code, false);
++                    check(!isValid(truncated, code, 0), "missing-args-" + code);
++                    check(action(truncated, code, 0).equals("v4.c"), "missing-args-pass-" + code);
++                    check(!(Boolean) allow.invoke(null, truncated, code, 1000), "policy-deny-" + code);
++                    truncated.recycle();
++                }
++                p.recycle();
++            }
++            for (int code : new int[]{3, 4, 11, 12}) {
++                for (int flags : new int[]{0, 1}) {
++                    Parcel foreign = request(FOREIGN, code, true);
++                    check(action(foreign, code, flags).equals("v4.c"), "foreign-pass-" + code + "-" + flags);
++                    check(!(Boolean) allow.invoke(null, foreign, code, 1000), "foreign-policy-deny-" + code + "-" + flags);
++                    foreign.recycle();
++                }
++            }
++            Parcel good = request(SOTER, 3, true);
++            check(action(good, 3, 0).equals("v4.d"), "reserved-valid-probe-reply");
++            check(!isValid(good, 0, 0) && !isValid(good, 14, 0), "unknown-code");
++            check(!isValid(null, 3, 0), "null-data");
++            good.recycle();
++            Parcel broken = request(SOTER, 4, false);
++            broken.setDataPosition(broken.dataSize());
++            broken.writeInt(1000);
++            broken.writeInt(Integer.MAX_VALUE);
++            broken.setDataPosition(0);
++            check(action(broken, 4, 0).equals("v4.c"), "truncated-string-pass");
++            broken.recycle();
++            Parcel extra = request(SOTER, 11, true);
++            extra.setDataPosition(extra.dataSize());
++            extra.writeInt(123);
++            extra.setDataPosition(0);
++            check(action(extra, 11, 0).equals("v4.c"), "extra-data-pass");
++            extra.recycle();
++            for (int size : new int[]{0, 1, 4, 8, 12, 16}) {
++                Parcel p = request(SOTER, 3, true);
++                p.setDataSize(size);
++                check(action(p, 3, 0).equals("v4.c"), "truncated-header-pass-" + size);
++                p.recycle();
++            }
++            System.out.println("RESULT checks=" + checks + " failures=0");
++        } finally {
++            Binder.restoreCallingWorkSource(previousWorkSource);
++            StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.LAX);
++        }
++    }
++}
